@@ -6,7 +6,7 @@ from flask import (Response, current_app, g, jsonify, render_template, request,
                    url_for)
 from flask_cors import cross_origin
 
-from alerta.app import db
+from alerta.app import db, plugins
 from alerta.auth.decorators import permission
 from alerta.exceptions import ApiError, RejectException
 from alerta.models.alert import Alert
@@ -145,6 +145,15 @@ def health_check():
             threshold = int(heartbeat.timeout) * 4
             if delta.seconds > threshold:
                 return f'HEARTBEAT_STALE: {heartbeat.origin}', 503
+
+        plugin_health = plugins.health()
+        if not plugin_health['healthy']:
+            unhealthy = [
+                f"{p['name']}: {p['detail']}"
+                for p in plugin_health['plugins']
+                if not p['healthy']
+            ]
+            return 'PLUGIN_UNHEALTHY: ' + '; '.join(unhealthy), 503
 
     except Exception as e:
         current_app.logger.exception(e)
