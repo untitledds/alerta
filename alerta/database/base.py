@@ -226,7 +226,7 @@ class Database(Base):
 
     # ALERT TAGS
 
-    def get_alert_tags(self, query=None, topn=1000):
+    def get_alert_tags(self, query=None, topn=None):
         raise NotImplementedError
 
     # BLACKOUTS
@@ -243,7 +243,7 @@ class Database(Base):
     def get_blackouts_count(self, query=None):
         raise NotImplementedError
 
-    def is_blackout_period(self, alert):
+    def is_blackout_period(self, alert, at=None):
         raise NotImplementedError
 
     def update_blackout(self, id, **kwargs):
@@ -460,6 +460,9 @@ class Database(Base):
         raise NotImplementedError
 
     def get_unack(self):
+        raise NotImplementedError
+
+    def get_alerts_by_status(self, status):
         raise NotImplementedError
 
 

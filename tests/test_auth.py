@@ -67,6 +67,14 @@ class AuthTestCase(unittest.TestCase):
         response = self.client.get('/alerts')
         self.assertEqual(response.status_code, 401)
 
+    def test_appengine_cron_headers_not_trusted(self):
+
+        headers = {'X-Appengine-Cron': 'true', 'X-Forwarded-For': '0.1.0.1'}
+        response = self.client.get('/users', headers=headers)
+        self.assertEqual(response.status_code, 401)
+        response = self.client.get('/management/housekeeping', headers=headers)
+        self.assertEqual(response.status_code, 401)
+
     def test_user_defined_key(self):
 
         self.assertEqual(self.api_key.key, 'demo-key')
@@ -462,6 +470,44 @@ class AuthTestCase(unittest.TestCase):
         response = self.client.get('/alerts', headers=headers)
         data = json.loads(response.data.decode('utf-8'))
         self.assertEqual(data['status'], 'ok', response.data)
+
+    def test_basic_auth_password_with_colon(self):
+
+        payload = {
+            'customer': 'Bonaparte Industries',
+            'match': 'bonaparte.fr'
+        }
+        response = self.client.post('/customer', data=json.dumps(payload),
+                                    content_type='application/json', headers=self.headers)
+        self.assertEqual(response.status_code, 201)
+
+        payload = {
+            'name': 'Napoleon Bonaparte',
+            'email': 'napoleon@bonaparte.fr',
+            'password': 'black:forest:1805',
+            'text': 'password contains colons'
+        }
+        response = self.client.post('/auth/signup', data=json.dumps(payload),
+                                    content_type='application/json', headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+
+        headers = {
+            'Authorization': 'Basic ' + base64.b64encode(b'napoleon@bonaparte.fr:black:forest:1805').decode()
+        }
+        response = self.client.get('/alerts', headers=headers)
+        self.assertEqual(response.status_code, 200, response.data)
+
+        headers = {
+            'Authorization': 'Basic ' + base64.b64encode(b'napoleon@bonaparte.fr:black').decode()
+        }
+        response = self.client.get('/alerts', headers=headers)
+        self.assertEqual(response.status_code, 401, response.data)
+
+        headers = {
+            'Authorization': 'Basic ' + base64.b64encode(b'napoleon@bonaparte.fr').decode()
+        }
+        response = self.client.get('/alerts', headers=headers)
+        self.assertEqual(response.status_code, 400, response.data)
 
     def test_edit_user(self):
 

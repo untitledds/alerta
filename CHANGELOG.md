@@ -1,3 +1,58 @@
+## v9.2.0 (2026-12-20)
+
+### Feat
+
+- **mcp**: add an MCP server, `alerta-mcp`, for LLMs and MCP clients (#2053). Install with `pip install 'alerta-server[mcp]'` and set `ALERTA_ENDPOINT` and `ALERTA_API_KEY`. It runs over stdio, and its tools only read unless `ALERTA_MCP_ALLOW` is set to `write`, or to `admin` for users, groups, customers, permissions and API keys (#2097).
+
+### Fix
+
+- reject empty passwords: `POST /user`, sign-up, user updates and password reset need a non-empty password, and login never accepts an empty one. Accounts that have an empty password must have one set by an admin before they can log in (#2098).
+
+Also includes the fixes released in v9.1.3 and v9.1.4.
+
+## v9.1.4 (2026-12-20)
+
+### Fix
+
+- **security**: users cannot change their own e-mail to an `ADMIN_USERS` address (GHSA-cm2h-6c2x-x5p3)
+
+## v9.1.3 (2026-12-20)
+
+### Fix
+
+- return every tag from /alerts/tags (#2074)
+- **mongodb**: close the request's own client, not the shared one (#2077)
+- no double slash in absolute URLs when the base URL ends in a slash (#2096)
+
+### Perf
+
+- **postgres**: enable autocommit to remove idle-in-transaction on the ingest path (#2065)
+
+## v9.1.2 (2026-12-20)
+
+### BREAKING CHANGE
+
+- Password-reset and e-mail verification links are now built from the new `DASHBOARD_URL` setting, never from request headers. Set `DASHBOARD_URL` to the web UI's URL when upgrading; without it the server refuses to send these e-mails.
+
+### Fix
+
+- **security**: keep request parameters out of Postgres SQL text and MongoDB search filters (GHSA-475x-jwr5-pv97)
+- **security**: enforce customer views on heartbeats, blackouts, notes, bulk endpoints, oEmbed and the Grafana webhook, and match IDs literally (GHSA-3j6p-82h2-7v87)
+- **security**: only admins may change an API key's user, and key updates keep the expiry (GHSA-p386-v34x-pg9w)
+- **security**: build e-mailed links from `DASHBOARD_URL`, not the `Referer` header, and answer `/auth/forgot` the same for every address (GHSA-359x-2985-9wrq)
+- use update_many and delete_many for MongoDB bulk tag, untag and delete (#2091)
+- return 501 for bulk actions when Celery is not installed (#2092)
+- fail sign-up and user creation when the user is not saved (#2093)
+- **deps**: bump pymongo from 4.16.0 to 4.20.3 (#2094)
+
+## v9.1.1 (2026-12-19)
+
+### Fix
+
+- **security**: enforce route scope for anonymous read-only access (GHSA-6mmw-cxmg-7xx3)
+- **security**: stop trusting App Engine cron headers (GHSA-pvpr-jxjh-r626)
+- use signature inspection instead of except TypeError for plugin compat (#2055)
+
 ## v9.1.0 (2026-03-28)
 
 ### Feat
