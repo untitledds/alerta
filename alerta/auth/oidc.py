@@ -77,8 +77,10 @@ def verify_access_token(access_token, oidc_configuration):
                 key=signing_key.key,
                 algorithms=[signing_key.algorithm_name],
                 issuer=oidc_configuration['issuer'].format(tenantid=current_app.config['AZURE_TENANT']),
-                options={'verify_aud': False, 'require': ['exp', 'iss', 'sub']}
+                options={'verify_aud': False, 'require': ['exp', 'iss']}
             )
+            if not (claims.get('sub') or claims.get('client_id')):
+                raise ValueError('token has neither sub nor client_id')
         else:
             introspection_endpoint = (oidc_configuration.get('introspection_endpoint')
                                       or oidc_configuration.get('token_introspection_endpoint'))
@@ -229,7 +231,15 @@ def complete_login(userinfo_endpoint, token_type, access_token, id_token, messag
 
     login = username or nickname or email
     if not login:
-        raise ApiError("Must support one of the following OpenID claims: 'preferred_username', 'nickname' or 'email'", 400)
+        # M2M client_credentials: Authelia userinfo возвращает только sub
+        # (client_id), без preferred_username/email. Используем sub как login
+        # сервисной учётки и синтетический email.
+        login = subject
+    if not email:
+        email = f"{login}@service.zorq.local"
+        email_verified = True
+    if not name:
+        name = login
 
     if current_app.config['OIDC_LINK_USER_EMAIL'] and email and email_verified:
         user = User.find_by_email(email=email)
