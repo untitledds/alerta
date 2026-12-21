@@ -25,6 +25,7 @@ class Config:
 
         config['DEBUG'] = get_config('DEBUG', default=True, type=bool, config=config)
         config['BASE_URL'] = get_config('BASE_URL', default='', type=str, config=config)
+        config['DASHBOARD_URL'] = get_config('DASHBOARD_URL', default='', type=str, config=config)
         config['USE_PROXYFIX'] = get_config('USE_PROXYFIX', default=False, type=bool, config=config)
         config['SECRET_KEY'] = get_config('SECRET_KEY', default='', type=str, config=config)
 
@@ -69,6 +70,8 @@ class Config:
 
         config['OIDC_ISSUER_URL'] = get_config('OIDC_ISSUER_URL', default=None, type=str, config=config)
         config['ALLOWED_OIDC_ROLES'] = get_config('ALLOWED_OIDC_ROLES', default=[], type=list, config=config)
+        config['OIDC_ACCEPT_ACCESS_TOKENS'] = get_config('OIDC_ACCEPT_ACCESS_TOKENS', default=False, type=bool, config=config)
+        config['OIDC_ACCESS_TOKEN_AUDIENCE'] = get_config('OIDC_ACCESS_TOKEN_AUDIENCE', default=[], type=list, config=config)
 
         config['CORS_ORIGINS'] = get_config('CORS_ORIGINS', default=[], type=list, config=config)
 

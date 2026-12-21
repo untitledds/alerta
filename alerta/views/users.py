@@ -45,7 +45,8 @@ def create_user():
     try:
         user = user.create()
     except Exception as e:
-        ApiError(str(e), 500)
+        current_app.logger.exception(e)
+        raise ApiError('create user failed', 500)
 
     # if email verification is enforced, send confirmation email
     if current_app.config['EMAIL_VERIFICATION'] and not user.email_verified:
@@ -185,7 +186,10 @@ def update_user(user_id):
                 raise ApiError("Requested scope '{}' not in existing scopes: {}".format(
                     want_scope, ','.join(g.scopes)), 403)
 
-    updated = user.update(**request.json)
+    try:
+        updated = user.update(**request.json)
+    except ValueError as e:
+        raise ApiError(str(e), 400)
 
     admin_audit_trail.send(current_app._get_current_object(), event='user-updated', message='', user=g.login,
                            customers=g.customers, scopes=g.scopes, resource_id=user.id, type='user', request=request)
@@ -215,11 +219,18 @@ def update_me():
         raise ApiError('not found', 404)
 
     if 'email' in request.json:
+        email = str(request.json['email'])
+        admin_users = {a.lower() for a in current_app.config['ADMIN_USERS']}
+        if email != user.email and email.lower() in admin_users:
+            raise ApiError('not allowed to change email to an admin address', 403)
         user_by_email = User.find_by_email(email=request.json['email'])
         if user_by_email and user_by_email.id != user.id:
             raise ApiError('user with that email already exists', 409)
 
-    updated = user.update(**request.json)
+    try:
+        updated = user.update(**request.json)
+    except ValueError as e:
+        raise ApiError(str(e), 400)
 
     write_audit_trail.send(current_app._get_current_object(), event='user-me-updated', message='', user=g.login,
                            customers=g.customers, scopes=g.scopes, resource_id=user.id, type='user', request=request)

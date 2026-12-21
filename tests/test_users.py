@@ -1,5 +1,7 @@
+import base64
 import json
 import unittest
+from unittest.mock import patch
 
 from alerta.app import create_app, db
 from alerta.models.enums import Scope
@@ -265,3 +267,150 @@ class UsersTestCase(unittest.TestCase):
         self.assertEqual(data['user']['roles'], ['user'])  # not escalated
         self.assertEqual(data['user']['status'], 'active')  # unchanged
         self.assertEqual(data['user']['email_verified'], False)  # unchanged
+
+    def test_user_cannot_claim_admin_email(self):
+
+        payload = {
+            'name': 'Jane Doe',
+            'email': 'jane@doe.com',
+            'password': 'p8ssw0rd',
+            'roles': ['user']
+        }
+        response = self.client.post('/user', data=json.dumps(payload), headers=self.headers)
+        self.assertEqual(response.status_code, 201)
+        user_id = json.loads(response.data.decode('utf-8'))['id']
+
+        def login():
+            response = self.client.post('/auth/login', data=json.dumps({
+                'email': 'jane@doe.com',
+                'password': 'p8ssw0rd'
+            }), content_type='application/json')
+            self.assertEqual(response.status_code, 200)
+            token = json.loads(response.data.decode('utf-8'))['token']
+            return {'Authorization': 'Bearer ' + token, 'Content-type': 'application/json'}
+
+        user_headers = login()
+
+        # admin@alerta.io is in ADMIN_USERS but has no account
+        for email in ['admin@alerta.io', 'Admin@Alerta.io']:
+            response = self.client.put('/user/me', data=json.dumps({'email': email}), headers=user_headers)
+            self.assertEqual(response.status_code, 403)
+
+        response = self.client.get('/user/' + user_id, headers=self.headers)
+        data = json.loads(response.data.decode('utf-8'))
+        self.assertEqual(data['user']['email'], 'jane@doe.com')
+        self.assertEqual(data['user']['roles'], ['user'])
+
+        response = self.client.get('/users', headers=login())
+        self.assertEqual(response.status_code, 403)
+
+        # other addresses can still be changed
+        response = self.client.put('/user/me', data=json.dumps({'email': 'jane.doe@doe.com'}), headers=user_headers)
+        self.assertEqual(response.status_code, 200)
+        data = json.loads(response.data.decode('utf-8'))
+        self.assertEqual(data['user']['email'], 'jane.doe@doe.com')
+        self.assertEqual(data['user']['roles'], ['user'])
+
+    def test_empty_password_rejected(self):
+
+        payload = {
+            'name': 'Jane Doe',
+            'email': 'jane@doe.com',
+            'roles': ['user']
+        }
+        for password in (None, ''):
+            body = dict(payload, password=password) if password is not None else payload
+            response = self.client.post('/user', data=json.dumps(body), headers=self.headers)
+            self.assertEqual(response.status_code, 400, response.data)
+            response = self.client.post('/auth/signup', data=json.dumps(body), content_type='application/json')
+            self.assertEqual(response.status_code, 400, response.data)
+
+        response = self.client.post('/user', data=json.dumps(dict(payload, password='p8ssw0rd')), headers=self.headers)
+        self.assertEqual(response.status_code, 201)
+        user_id = json.loads(response.data.decode('utf-8'))['id']
+
+        response = self.client.post('/auth/login', data=json.dumps({
+            'email': 'jane@doe.com',
+            'password': 'p8ssw0rd'
+        }), content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        user_headers = {
+            'Authorization': 'Bearer ' + json.loads(response.data.decode('utf-8'))['token'],
+            'Content-type': 'application/json'
+        }
+
+        for password in (None, ''):
+            response = self.client.put('/user/' + user_id, data=json.dumps({'password': password}), headers=self.headers)
+            self.assertEqual(response.status_code, 400, response.data)
+            response = self.client.put('/user/me', data=json.dumps({'password': password}), headers=user_headers)
+            self.assertEqual(response.status_code, 400, response.data)
+
+        with self.app.test_request_context('/'):
+            from alerta.auth.utils import generate_email_token
+            from alerta.models.user import User
+            token = generate_email_token(email='jane@doe.com', salt='reset')
+            User.find_by_id(user_id)._set_email_hash(token)
+        response = self.client.post('/auth/reset/' + token, data=json.dumps({'password': ''}), content_type='application/json')
+        self.assertEqual(response.status_code, 400, response.data)
+
+        response = self.client.post('/auth/login', data=json.dumps({
+            'email': 'jane@doe.com',
+            'password': 'p8ssw0rd'
+        }), content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+
+    def test_login_with_empty_password_fails(self):
+
+        from alerta.auth.utils import generate_password_hash
+        from alerta.models.user import User
+        with self.app.test_request_context('/'):
+            # created before empty passwords were rejected
+            User(name='Jane Doe', login='jane@doe.com', password=generate_password_hash(''), email='jane@doe.com',
+                 roles=['user'], text='', email_verified=True).create()
+            # created by an SSO login, with no password
+            User(name='John Doe', login='john@doe.com', password='', email='john@doe.com',
+                 roles=['user'], text='', email_verified=True).create()
+
+        for login, password in (('jane@doe.com', ''), ('john@doe.com', ''), ('john@doe.com', 'p8ssw0rd')):
+            response = self.client.post('/auth/login', data=json.dumps({
+                'email': login,
+                'password': password
+            }), content_type='application/json')
+            self.assertEqual(response.status_code, 401, (login, password, response.data))
+
+            basic = base64.b64encode(f'{login}:{password}'.encode()).decode()
+            response = self.client.get('/alerts', headers={'Authorization': 'Basic ' + basic})
+            self.assertEqual(response.status_code, 401, (login, password, response.data))
+
+    def test_create_user_failure(self):
+
+        payload = {
+            'name': 'John Doe',
+            'email': 'john@doe.com',
+            'password': 'p8ssw0rd',
+            'roles': ['operator'],
+            'text': 'devops user'
+        }
+
+        with patch('alerta.models.user.User.create', side_effect=Exception('database unavailable')):
+            response = self.client.post('/user', data=json.dumps(payload), headers=self.headers)
+        self.assertEqual(response.status_code, 500, response.data)
+        data = json.loads(response.data.decode('utf-8'))
+        self.assertEqual(data['status'], 'error')
+        self.assertNotIn('user', data)
+
+    def test_signup_user_failure(self):
+
+        payload = {
+            'name': 'Jane Doe',
+            'email': 'jane@doe.com',
+            'password': 'p8ssw0rd',
+            'text': 'sign-up user'
+        }
+
+        with patch('alerta.models.user.User.create', side_effect=Exception('database unavailable')):
+            response = self.client.post('/auth/signup', data=json.dumps(payload), content_type='application/json')
+        self.assertEqual(response.status_code, 500, response.data)
+        data = json.loads(response.data.decode('utf-8'))
+        self.assertEqual(data['status'], 'error')
+        self.assertNotIn('token', data)
